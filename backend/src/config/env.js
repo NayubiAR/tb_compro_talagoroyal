@@ -19,9 +19,25 @@ if (nodeEnv === 'production' && jwtSecret.includes('dev-only')) {
 
 const port = num('PORT', 4000);
 const provider = (process.env.PAYMENT_PROVIDER || 'mock').toLowerCase();
-if (!['mock', 'midtrans'].includes(provider)) throw new Error('PAYMENT_PROVIDER harus mock atau midtrans');
+if (!['mock', 'xendit', 'midtrans'].includes(provider)) {
+  throw new Error('PAYMENT_PROVIDER harus mock, xendit, atau midtrans');
+}
 if (provider === 'midtrans' && !process.env.MIDTRANS_SERVER_KEY) {
   throw new Error('MIDTRANS_SERVER_KEY wajib diisi jika PAYMENT_PROVIDER=midtrans');
+}
+const xenditSecretKey = process.env.XENDIT_SECRET_KEY || '';
+const xenditWebhookToken = process.env.XENDIT_WEBHOOK_TOKEN || '';
+if (provider === 'xendit') {
+  if (!xenditSecretKey) throw new Error('XENDIT_SECRET_KEY wajib diisi jika PAYMENT_PROVIDER=xendit');
+  if (!/^xnd_(development|production)_/.test(xenditSecretKey)) {
+    throw new Error('XENDIT_SECRET_KEY tidak valid — gunakan Secret Key (diawali xnd_development_ atau xnd_production_)');
+  }
+  if (!xenditWebhookToken) {
+    throw new Error('XENDIT_WEBHOOK_TOKEN wajib diisi jika PAYMENT_PROVIDER=xendit (Dashboard Xendit → Settings → Webhooks)');
+  }
+  if (nodeEnv === 'production' && xenditSecretKey.startsWith('xnd_development_')) {
+    console.warn('[env] INFO: Xendit memakai kunci TEST MODE — pembayaran tidak sungguhan.');
+  }
 }
 if (nodeEnv === 'production' && provider === 'mock') {
   console.warn('[env] PERINGATAN: PAYMENT_PROVIDER=mock di production — pembayaran bisa disimulasikan!');
@@ -46,5 +62,7 @@ export const env = Object.freeze({
     expiryMinutes: num('PAYMENT_EXPIRY_MINUTES', 15),
     midtransServerKey: process.env.MIDTRANS_SERVER_KEY || '',
     midtransIsProduction: process.env.MIDTRANS_IS_PRODUCTION === 'true',
+    xenditSecretKey,
+    xenditWebhookToken,
   }),
 });

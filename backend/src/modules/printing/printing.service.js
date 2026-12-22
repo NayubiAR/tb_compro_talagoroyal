@@ -198,6 +198,7 @@ export async function checkout(user, jobId, cfg) {
       data: {
         orderId,
         provider: paymentProvider.name,
+        providerRef: charge.providerRef ?? null,
         amount: q.total,
         qrString: charge.qrString,
         qrUrl: charge.qrUrl,
@@ -212,11 +213,12 @@ export async function checkout(user, jobId, cfg) {
 }
 
 /**
- * Satu-satunya jalur yang mengubah status pembayaran (dipakai webhook Midtrans,
+ * Satu-satunya jalur yang mengubah status pembayaran (dipakai webhook gateway,
  * pengecekan manual, scheduler, dan simulasi). Idempoten: notifikasi ganda aman.
  * Aturan bisnis: pekerjaan cetak BARU masuk antrean setelah pembayaran tervalidasi.
+ * `paidAmount` (nominal dari gateway) wajib sama dengan tagihan agar status PAID diterima.
  */
-export async function processPaymentUpdate(orderId, status, raw = null) {
+export async function processPaymentUpdate(orderId, status, raw = null, paidAmount = undefined) {
   const payment = await prisma.payment.findUnique({ where: { orderId } });
   if (!payment) {
     console.warn(`[payment] order_id ${orderId} tidak dikenal, diabaikan`);
@@ -225,8 +227,8 @@ export async function processPaymentUpdate(orderId, status, raw = null) {
   if (payment.status === 'PAID') return { payment, alreadyPaid: true };
 
   if (status === 'PAID') {
-    if (raw?.gross_amount !== undefined && Math.round(Number(raw.gross_amount)) !== payment.amount) {
-      console.error(`[payment] nominal tidak cocok untuk ${orderId}: ${raw.gross_amount} vs ${payment.amount}`);
+    if (paidAmount !== undefined && paidAmount !== null && Math.round(Number(paidAmount)) !== payment.amount) {
+      console.error(`[payment] nominal tidak cocok untuk ${orderId}: ${paidAmount} vs ${payment.amount}`);
       throw badRequest('Nominal pembayaran tidak sesuai');
     }
     const job = await prisma.$transaction(async (tx) => {
@@ -293,8 +295,10 @@ export async function checkPayment(user, jobId) {
   const job = await getOwnJob(user, jobId);
   const pending = job.payments.find((p) => p.status === 'PENDING');
   if (pending) {
-    const remote = await paymentProvider.fetchStatus(pending.orderId);
-    if (remote && remote.status !== 'PENDING') await processPaymentUpdate(pending.orderId, remote.status, remote.raw);
+    const remote = await paymentProvider.fetchStatus(pending);
+    if (remote && remote.status !== 'PENDING') {
+      await processPaymentUpdate(pending.orderId, remote.status, remote.raw, remote.amount);
+    }
   }
   return getOwnJob(user, jobId);
 }
@@ -304,7 +308,7 @@ export async function cancelJob(user, jobId) {
   if (!['DRAFT', 'AWAITING_PAYMENT', 'EXPIRED'].includes(job.status)) {
     throw conflict('Pesanan yang sudah dibayar tidak dapat dibatalkan dari aplikasi. Silakan hubungi kasir.');
   }
-  for (const p of job.payments.filter((x) => x.status === 'PENDING')) await paymentProvider.expire(p.orderId);
+  for (const p of job.payments.filter((x) => x.status === 'PENDING')) await paymentProvider.expire(p);
   await prisma.$transaction(async (tx) => {
     await tx.payment.updateMany({ where: { printJobId: job.id, status: 'PENDING' }, data: { status: 'FAILED' } });
     const upd = await tx.printJob.updateMany({
@@ -428,11 +432,11 @@ export async function expireStalePayments() {
   });
   for (const p of stale) {
     try {
-      const remote = await paymentProvider.fetchStatus(p.orderId);
+      const remote = await paymentProvider.fetchStatus(p);
       if (remote?.status === 'PAID') {
-        await processPaymentUpdate(p.orderId, 'PAID', remote.raw);
+        await processPaymentUpdate(p.orderId, 'PAID', remote.raw, remote.amount);
       } else {
-        await paymentProvider.expire(p.orderId);
+        await paymentProvider.expire(p);
         await processPaymentUpdate(p.orderId, 'EXPIRED', remote?.raw ?? null);
       }
     } catch (err) {

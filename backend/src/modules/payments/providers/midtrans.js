@@ -57,17 +57,17 @@ export function createMidtransProvider({ serverKey, isProduction }) {
         throw new AppError(502, `Gagal membuat QRIS: ${data.status_message ?? 'gateway error'}`);
       }
       const qrAction = data.actions?.find((a) => a.name === 'generate-qr-code');
-      return { qrString: data.qr_string ?? null, qrUrl: qrAction?.url ?? null, raw: data };
+      return { qrString: data.qr_string ?? null, qrUrl: qrAction?.url ?? null, providerRef: data.transaction_id ?? null, raw: data };
     },
 
     /** Cek status langsung ke gateway (cadangan bila webhook tidak sampai, mis. saat development). */
-    async fetchStatus(orderId) {
+    async fetchStatus({ orderId }) {
       const data = await call('GET', `/v2/${encodeURIComponent(orderId)}/status`);
       if (String(data.status_code) === '404') return null;
-      return { status: mapMidtransStatus(data.transaction_status), raw: data };
+      return { status: mapMidtransStatus(data.transaction_status), amount: data.gross_amount, raw: data };
     },
 
-    async expire(orderId) {
+    async expire({ orderId }) {
       try {
         await call('POST', `/v2/${encodeURIComponent(orderId)}/expire`);
       } catch (err) {

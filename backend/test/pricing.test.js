@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { resolveTierPrice, priceOrder, normalizeTiers } from '../src/modules/b2b/pricing.js';
 import { countRangePages, quotePrint } from '../src/modules/printing/pricing.js';
 import { midtransSignature, mapMidtransStatus } from '../src/modules/payments/providers/midtrans.js';
+import { mapXenditStatus, extractQrString, verifyCallbackToken } from '../src/modules/payments/providers/xendit.js';
 
 const TIERS = [
   { minQty: 1, unitPrice: 2300 },
@@ -88,4 +89,24 @@ test('signature & status Midtrans', () => {
   assert.equal(mapMidtransStatus('pending'), 'PENDING');
   assert.equal(mapMidtransStatus('expire'), 'EXPIRED');
   assert.equal(mapMidtransStatus('deny'), 'FAILED');
+});
+
+test('status, QR string & token webhook Xendit', () => {
+  assert.equal(mapXenditStatus('SUCCEEDED'), 'PAID');
+  assert.equal(mapXenditStatus('REQUIRES_ACTION'), 'PENDING');
+  assert.equal(mapXenditStatus('EXPIRED'), 'EXPIRED');
+  assert.equal(mapXenditStatus('CANCELED'), 'FAILED');
+  assert.equal(mapXenditStatus('FAILED'), 'FAILED');
+
+  const pr = {
+    payment_request_id: 'pr-8877c08a-740d-4153-9816-3d744ed197a5',
+    actions: [{ type: 'PRESENT_TO_CUSTOMER', descriptor: 'QR_STRING', value: '00020101021226...6304ABCD' }],
+  };
+  assert.equal(extractQrString(pr), '00020101021226...6304ABCD');
+  assert.equal(extractQrString({ actions: [] }), null);
+
+  assert.equal(verifyCallbackToken('rahasia-token', 'rahasia-token'), true);
+  assert.equal(verifyCallbackToken('salah', 'rahasia-token'), false);
+  assert.equal(verifyCallbackToken(undefined, 'rahasia-token'), false);
+  assert.equal(verifyCallbackToken('apa-saja', ''), false);
 });
