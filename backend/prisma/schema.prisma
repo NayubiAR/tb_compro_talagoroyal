@@ -485,7 +485,8 @@ enum PaymentStatus {
 model Payment {
   id              Int           @id @default(autoincrement())
   orderId         String        @unique @db.VarChar(60) // order_id di payment gateway
-  provider        String        @db.VarChar(20) // MIDTRANS | MOCK
+  provider        String        @db.VarChar(20) // XENDIT | MIDTRANS | MOCK
+  providerRef     String?       @db.VarChar(64) // ID transaksi di gateway (Xendit: payment_request_id "pr-...")
   method          String        @default("QRIS") @db.VarChar(20)
   amount          Int
   status          PaymentStatus @default(PENDING)
@@ -500,6 +501,7 @@ model Payment {
   updatedAt       DateTime      @updatedAt
 
   @@index([status, expiresAt])
+  @@index([providerRef])
   @@map("payments")
 }
 

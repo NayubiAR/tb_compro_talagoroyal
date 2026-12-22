@@ -18,7 +18,7 @@ flowchart LR
   DB[(MySQL / PostgreSQL<br/>via Prisma)]
   R[(Redis<br/>Pub/Sub + lock)]
   FS[(Penyimpanan berkas<br/>uploads/)]
-  PG[Midtrans QRIS]
+  PG[Xendit QRIS]
 
   A -- HTTPS/JSON --> API
   A <-- WebSocket --> WS
@@ -66,21 +66,23 @@ Proposal menyebut "antrean real-time berbasis Redis Pub/Sub". Dua catatan pentin
 Tanpa `REDIS_URL`, event bus otomatis memakai `EventEmitter` (cukup untuk 1 instance / development).
 
 ### 2.5 Pembayaran: satu jalur untuk semua sumber
-`processPaymentUpdate()` adalah satu-satunya fungsi yang mengubah status pembayaran — dipanggil oleh webhook Midtrans, tombol *Cek status*, scheduler, maupun simulasi. Sifatnya **idempoten** (notifikasi ganda aman). Webhook diverifikasi dengan *signature* SHA-512 dan dikonfirmasi ulang ke API status Midtrans. Aturan bisnis "masuk antrean setelah QRIS tervalidasi" ditegakkan di fungsi ini.
+`processPaymentUpdate()` adalah satu-satunya fungsi yang mengubah status pembayaran — dipanggil oleh webhook gateway, tombol *Cek status*, scheduler, maupun simulasi. Sifatnya **idempoten** (notifikasi ganda aman) dan menolak status lunas bila nominal dari gateway berbeda dengan tagihan. Aturan bisnis "masuk antrean setelah QRIS tervalidasi" ditegakkan di fungsi ini.
+
+Gateway production adalah **Xendit** (Payments API v3, `channel_code: QRIS`). ID transaksi Xendit (`pr-...`) disimpan di kolom `payments.providerRef`. Webhook diverifikasi lewat header `x-callback-token`, lalu statusnya **selalu** dikonfirmasi ulang ke `GET /v3/payment_requests/{id}` — isi body webhook tidak dipercaya begitu saja. Batas waktu QRIS dijaga scheduler aplikasi: QRIS yang lewat waktu dibatalkan di Xendit (`.../cancel`). Midtrans tetap tersedia sebagai alternatif (`PAYMENT_PROVIDER=midtrans`).
 
 ```mermaid
 sequenceDiagram
   participant P as Pelanggan
   participant API
-  participant MT as Midtrans
+  participant MT as Xendit
   participant R as Redis
   participant K as Kasir & Monitor
   P->>API: unggah berkas → hitung halaman (DRAFT)
   P->>API: checkout (spesifikasi)
-  API->>MT: charge QRIS
+  API->>MT: buat payment request QRIS
   API-->>P: qr_string + batas waktu
   P->>MT: bayar via e-wallet/m-banking
-  MT->>API: webhook (signature)
+  MT->>API: webhook (x-callback-token)
   API->>MT: konfirmasi status
   API->>API: PAID → nomor antrean + kode ambil
   API->>R: publish print.job.updated
@@ -147,7 +149,7 @@ Proposal menyebut keduanya. Implementasi memakai **Prisma** sehingga cukup mengg
 
 Implementasinya sudah tersedia sebagai kontainer: `docker-compose.yml` menjalankan `mysql`, `redis`, `backend` (migrasi otomatis saat start), dan `frontend` (Nginx yang menyajikan Flutter Web sekaligus reverse proxy `/api` & `/socket.io`). Pipeline GitHub Actions (`.github/workflows/ci-cd.yml`) menguji, mempublikasikan image ke GHCR, lalu men-deploy ke server via SSH. Langkah lengkap: [CARA_MENJALANKAN.md](CARA_MENJALANKAN.md) bagian D.
 
-Di production: `JWT_SECRET` acak ≥32 karakter, `PAYMENT_PROVIDER=midtrans`, `SEED_IF_EMPTY=false`, dan port MySQL/Redis tidak dibuka ke internet.
+Di production: `JWT_SECRET` acak ≥32 karakter, `PAYMENT_PROVIDER=xendit` (dengan kunci live), `SEED_IF_EMPTY=false`, dan port MySQL/Redis tidak dibuka ke internet.
 
 ## 6. Ringkasan endpoint API
 
@@ -160,7 +162,7 @@ Di production: `JWT_SECRET` acak ≥32 karakter, `PAYMENT_PROVIDER=midtrans`, `S
 | `/api/admin/b2b` | staf | `orders/:id/approve|reject|ready|complete|cancel`, `invoices/:id/payments`, `receivables` |
 | `/api/partners` | staf (level: pemilik) | daftar, `verify`, `reject`, ubah syarat, `levels` |
 | `/api/print` | pelanggan/mitra, staf | `jobs` (unggah), `quote`, `checkout`, `check-payment`, `queue`, `queue/:id`, `queue/public` |
-| `/api/payments` | webhook / simulasi | `midtrans/notification`, `mock/:orderId/pay`, `config` |
+| `/api/payments` | webhook / simulasi | `xendit/webhook`, `midtrans/notification`, `mock/:orderId/pay`, `config` |
 | `/api/reports` | staf | `dashboard`, `sales`, `inventory` |
 | `/api/settings` | staf (ubah: pemilik) | `store` (publik), `store_profile`, `print_pricing`, `b2b` |
 | `/api/users` | pemilik | kelola akun staf |

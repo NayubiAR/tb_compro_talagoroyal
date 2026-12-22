@@ -62,7 +62,7 @@ Layar monitor antrean untuk TV toko: <http://localhost:8080/#/antrean>.
 ### 6. Konfigurasi (opsional)
 Semua pengaturan punya nilai bawaan. Untuk mengubahnya, salin `.env.example` menjadi `.env` di folder root lalu edit, contohnya:
 - `APP_PORT=9000` jika port 8080 sudah dipakai aplikasi lain.
-- `PAYMENT_PROVIDER=midtrans` + `MIDTRANS_SERVER_KEY=SB-Mid-server-...` untuk QRIS Midtrans sandbox.
+- `PAYMENT_PROVIDER=xendit` + `XENDIT_SECRET_KEY=xnd_development_...` + `XENDIT_WEBHOOK_TOKEN=...` untuk QRIS Xendit test mode (lihat bagian D langkah 2 untuk cara mendapatkan kuncinya).
 - `WITH_LIBREOFFICE=true` agar berkas `.doc`/`.docx` dikonversi ke PDF (hitung halaman akurat; image lebih besar ±600 MB).
 
 Setelah mengubah `.env`, jalankan `docker compose up -d --build` lagi.
@@ -139,7 +139,7 @@ File: `.github/workflows/ci-cd.yml`. Lihat hasilnya di tab **Actions** repo.
 
 | Job | Kapan | Isi |
 |---|---|---|
-| Backend · unit test | setiap push & PR | `npm ci`, validasi skema Prisma, 15 unit test |
+| Backend · unit test | setiap push & PR | `npm ci`, validasi skema Prisma, 16 unit test |
 | Frontend · analyze | setiap push & PR | `flutter analyze` dengan Flutter 3.44.1 |
 | Docker · smoke test end-to-end | setiap push & PR | Build kedua image, jalankan stack Docker lengkap, lalu 17 skenario uji lewat Nginx (HTTP + WebSocket + Redis) |
 | Publish image | push ke `main` / tag `v*` | Push image ke `ghcr.io/<pemilik>/<repo>/backend` & `/frontend` dengan tag `latest`, `sha-xxxxxxx`, dan versi |
@@ -161,9 +161,15 @@ Rilis versi (untuk sidang/milestone): `git tag v1.0.0 && git push origin v1.0.0`
    MYSQL_ROOT_PASSWORD=<password kuat>
    PUBLIC_BASE_URL=https://domain-anda
    SEED_IF_EMPTY=false          # true jika ingin data demo di server demo
-   PAYMENT_PROVIDER=midtrans
-   MIDTRANS_SERVER_KEY=...
+   PAYMENT_PROVIDER=xendit
+   XENDIT_SECRET_KEY=xnd_production_...
+   XENDIT_WEBHOOK_TOKEN=...
    ```
+   Mendapatkan kunci Xendit (login ke <https://dashboard.xendit.co>):
+   - **Secret Key**: *Settings → API Keys → Generate secret key*, beri izin **Money-in: Write**. Kunci hanya tampil sekali, langsung salin. Kunci test mode diawali `xnd_development_`, kunci live diawali `xnd_production_` (perlu akun yang sudah diaktivasi/terverifikasi Xendit).
+   - **Webhook**: *Settings → Webhooks* → salin **Verification Token** ke `XENDIT_WEBHOOK_TOKEN`, lalu isi URL webhook *Payments API* dengan `https://domain-anda/api/payments/xendit/webhook`.
+   - Uji dulu dengan kunci test mode: tombol *"Simulasikan pembayaran"* muncul dan memakai simulasi resmi Xendit. Setelah lancar, ganti ke kunci live dan jalankan `docker compose up -d` ulang.
+   - Jangan pernah membagikan atau meng-commit Secret Key ke GitHub.
    Untuk keamanan, di server sebaiknya port MySQL/Redis tidak dibuka ke internet (blokir 3317 & 6380 dengan firewall, mis. `ufw`).
 3. **Buat SSH key khusus deploy** di laptop: `ssh-keygen -t ed25519 -f deploy_key -N ""`. Tambahkan isi `deploy_key.pub` ke `~/.ssh/authorized_keys` di server.
 4. **Di GitHub repo → Settings → Secrets and variables → Actions**:

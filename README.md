@@ -6,7 +6,7 @@ Implementasi proposal Computing Project **Talago Royal** (Telkom University, 202
 |---|---|
 | **Inventaris Cerdas** | Hierarki multi-satuan dinamis (1 Dus = 5 Pak = 60 Pcs), konversi & pemotongan stok otomatis, Smart Restock Alert berbasis kecepatan jual, penerimaan barang, stock opname, ledger mutasi, valuasi aset |
 | **Portal B2B** | Pendaftaran & verifikasi mitra, katalog tertutup + harga tiering, Quick PO bergaya spreadsheet (tempel dari Excel), faktur PDF otomatis, pelacakan piutang (Lunas / Jatuh Tempo) |
-| **Cloud Printing** | Unggah PDF/Word, hitung halaman otomatis, konfigurasi cetak + kalkulasi biaya, pembayaran QRIS (Midtrans), antrean real-time (Redis Pub/Sub → WebSocket), layar monitor antrean |
+| **Cloud Printing** | Unggah PDF/Word, hitung halaman otomatis, konfigurasi cetak + kalkulasi biaya, pembayaran QRIS (Xendit), antrean real-time (Redis Pub/Sub → WebSocket), layar monitor antrean |
 
 ## Cara tercepat: Docker
 
@@ -80,13 +80,14 @@ Layar monitor antrean untuk TV toko: `/#/antrean` (tanpa login).
 ## Pembayaran QRIS
 
 - **Default `PAYMENT_PROVIDER=mock`**: QR contoh + tombol *"Simulasikan pembayaran"* — cocok untuk demo, UAT, dan pengembangan. Jalur pemrosesannya sama persis dengan webhook asli.
-- **Midtrans sandbox**: isi `PAYMENT_PROVIDER=midtrans` dan `MIDTRANS_SERVER_KEY=SB-Mid-server-...`. Atur *Payment Notification URL* di dashboard Midtrans ke `{PUBLIC_BASE_URL}/api/payments/midtrans/notification`. Untuk server lokal gunakan `ngrok http 4000` (ngrok tersedia di Laragon). Tanpa webhook pun pembayaran tetap terdeteksi lewat tombol *Cek status* dan polling otomatis.
+- **Xendit (disarankan untuk production)**: isi `PAYMENT_PROVIDER=xendit`, `XENDIT_SECRET_KEY` (Dashboard Xendit → *Settings → API Keys*, beri izin *Money-in: Write*) dan `XENDIT_WEBHOOK_TOKEN` (Dashboard Xendit → *Settings → Webhooks*, salin *Verification Token*). Di halaman Webhooks yang sama, isi URL untuk *Payments API* dengan `{PUBLIC_BASE_URL}/api/payments/xendit/webhook`. Kunci *test mode* (`xnd_development_...`) mengaktifkan tombol *"Simulasikan pembayaran"* untuk uji coba; ganti ke kunci live (`xnd_production_...`) untuk menerima pembayaran sungguhan. Status setiap webhook dikonfirmasi ulang ke API Xendit sebelum diproses.
+- **Midtrans sandbox** (alternatif): isi `PAYMENT_PROVIDER=midtrans` dan `MIDTRANS_SERVER_KEY=SB-Mid-server-...`. Atur *Payment Notification URL* di dashboard Midtrans ke `{PUBLIC_BASE_URL}/api/payments/midtrans/notification`. Untuk server lokal gunakan `ngrok http 4000` (ngrok tersedia di Laragon). Tanpa webhook pun pembayaran tetap terdeteksi lewat tombol *Cek status* dan polling otomatis.
 
 ## Pengujian
 
 ```bash
 cd backend
-npm test            # 15 unit test logika inti (konversi satuan, tiering, tarif cetak, signature Midtrans)
+npm test            # 16 unit test logika inti (konversi satuan, tiering, tarif cetak, Midtrans & Xendit)
 npm run smoke       # 17 skenario end-to-end (HTTP + WebSocket + Redis) — jalankan setelah `npm run db:seed` dan saat server hidup
 
 cd frontend
@@ -102,7 +103,8 @@ Catatan: login yang **gagal** dibatasi 20 kali / 15 menit per IP (anti brute-for
 | `DATABASE_URL` | `mysql://root:@127.0.0.1:3316/talago_royal` (Laragon) |
 | `JWT_SECRET` | wajib, ≥ 32 karakter acak di production |
 | `REDIS_URL` | kosongkan untuk mode memori (1 instance) |
-| `PAYMENT_PROVIDER` | `mock` / `midtrans` |
+| `PAYMENT_PROVIDER` | `mock` / `xendit` / `midtrans` |
+| `XENDIT_SECRET_KEY`, `XENDIT_WEBHOOK_TOKEN` | wajib jika `PAYMENT_PROVIDER=xendit` |
 | `SOFFICE_PATH` | path `soffice` LibreOffice untuk konversi .doc/.docx → PDF (lebih akurat). Tanpa ini .docx memakai metadata halaman, .doc ditolak |
 | `FILE_RETENTION_DAYS` | berkas pelanggan dihapus otomatis setelah N hari pesanan selesai |
 | `WEB_DIR` | opsional, sajikan build Flutter dari backend |
